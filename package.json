@@ -1,0 +1,14 @@
+{
+  "name": "kernel-knights",
+  "version": "1.0.0",
+  "description": "Medieval-meets-IT auto battler with lobbies. Zero dependencies.",
+  "main": "server.js",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "balance": "node tools/balance.js"
+  },
+  "engines": { "node": ">=18" },
+  "author": "Martins Bumanis",
+  "license": "ISC"
+}

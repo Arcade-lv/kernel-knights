@@ -1,0 +1,24 @@
+# systemd unit for Kernel Knights. Install with:
+#   sudo cp deploy/kernel-knights.service /etc/systemd/system/kernel-knights.service
+#   sudo systemctl daemon-reload && sudo systemctl enable --now kernel-knights
+# Adjust User and WorkingDirectory if you cloned somewhere other than /srv/kernel-knights.
+
+[Unit]
+Description=Kernel Knights (auto battler) on port 3410
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=www-data
+WorkingDirectory=/srv/kernel-knights
+Environment=NODE_ENV=production
+Environment=PORT=3410
+ExecStart=/usr/bin/node server.js
+Restart=always
+RestartSec=5
+# It runs at roughly 45 MB; this cap keeps a runaway from hurting the other sites.
+MemoryMax=200M
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kernel Knights</title>
+<meta name="description" content="Kernel Knights - a tiny medieval-meets-IT auto battler. Gear up, then watch your knight fight bots, waves or friends.">
+<meta name="theme-color" content="#0d0b1e">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <a class="logo" href="./" id="logo">KERNEL<span>KNIGHTS</span></a>
+    <div class="topbar-right">
+      <span class="net" id="net-status"><i></i><b>offline</b></span>
+      <div class="lang-toggle" role="group" aria-label="Language / Valoda">
+        <button class="lang-btn" data-lang="lv" lang="lv">LV</button>
+        <button class="lang-btn" data-lang="en" lang="en">EN</button>
+      </div>
+      <button class="icon-btn" id="btn-mute" data-i18n-title="title.sound">♪</button>
+    </div>
+  </header>
+
+  <!-- ============================== MENU -->
+  <section id="scr-menu" class="screen active">
+    <div class="banner">
+      <canvas id="menu-arena" aria-hidden="true"></canvas>
+      <div class="banner-text">
+        <h1>KERNEL KNIGHTS</h1>
+        <p data-i18n="menu.tagline">Gear up. Press ready. Watch your knight defend the Server Keep.</p>
+      </div>
+    </div>
+
+    <div class="menu-grid">
+      <div class="panel">
+        <h2 data-i18n="menu.solo">Solo</h2>
+        <label class="field"><span data-i18n="menu.knightName">Knight name</span>
+          <input id="name-input" maxlength="20" autocomplete="off" spellcheck="false">
+        </label>
+        <button class="btn gold" data-mode="bot"><span data-i18n="menu.duelBot">Duel a bot</span> <small id="bot-len"></small></button>
+        <button class="btn" data-mode="brawl"><span data-i18n="menu.brawlBots">Brawl vs 5 bots</span> <small id="brawl-len"></small></button>
+        <div class="row opts lengths">
+          <label class="field-sel"><span data-i18n="len.duelPre">Duel: first to</span> <select id="solo-duel"></select> <span data-i18n="len.duelPost"></span></label>
+          <label class="field-sel"><span data-i18n="len.brawlPre">Brawl:</span> <select id="solo-ffa"></select> <span data-i18n="len.brawlPost">rounds</span></label>
+        </div>
+        <div class="btn-row">
+          <button class="btn" data-mode="w10" data-i18n="menu.w10">10 waves</button>
+          <button class="btn" data-mode="w20" data-i18n="menu.w20">20 waves</button>
+          <button class="btn" data-mode="endless" data-i18n="menu.endless">Endless</button>
+        </div>
+        <p class="bests" id="bests"></p>
+      </div>
+
+      <div class="panel">
+        <h2 data-i18n="menu.multiplayer">Multiplayer</h2>
+        <div class="mp-off" id="mp-off" data-i18n="menu.connecting">Connecting to the keep...</div>
+        <div id="mp-on">
+          <div class="row">
+            <input id="keep-name" maxlength="24" autocomplete="off">
+            <button class="btn gold" id="btn-create" data-i18n="menu.createKeep">Create keep</button>
+          </div>
+          <div class="row opts">
+            <label class="field-sel"><span data-i18n="menu.knights">Knights</span>
+              <select id="keep-max">
+                <option value="2" data-i18n="menu.opt2">2 - duel</option><option value="3">3</option><option value="4">4</option>
+                <option value="5">5</option><option value="6" selected data-i18n="menu.opt6">6 - brawl</option>
+              </select>
+            </label>
+            <label class="check"><input type="checkbox" id="keep-public" checked> <span data-i18n="menu.listed">Listed publicly</span></label>
+          </div>
+          <div class="row">
+            <input id="join-code" maxlength="4" data-i18n-ph="menu.code" placeholder="CODE" autocomplete="off" spellcheck="false" class="code-input">
+            <button class="btn" id="btn-join" data-i18n="menu.joinCode">Join by code</button>
+          </div>
+          <h3><span data-i18n="menu.openKeeps">Open keeps</span> <span id="online-count"></span></h3>
+          <ul class="lobby-list" id="lobby-list"></ul>
+        </div>
+      </div>
+
+      <div class="panel howto">
+        <h2 data-i18n="how.title">How it works</h2>
+        <ol>
+          <li data-i18n-html="how.1"></li>
+          <li data-i18n-html="how.2"></li>
+          <li data-i18n-html="how.3"></li>
+          <li data-i18n-html="how.4"></li>
+          <li data-i18n-html="how.5"></li>
+        </ol>
+        <p class="dim" data-i18n="how.heat"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================== ROOM (waiting / spectating) -->
+  <section id="scr-room" class="screen">
+    <div class="panel room-panel">
+      <h2 id="room-name"></h2>
+      <div class="invite">
+        <div><span data-i18n="room.code">Keep code</span> <b class="room-code" id="room-code">----</b></div>
+        <button class="btn gold" id="btn-copy" data-i18n="room.copy">Copy invite link</button>
+      </div>
+      <div class="seats" id="room-seats"></div>
+      <div class="room-settings">
+        <label class="field-sel" id="room-duel-box"><span data-i18n="len.duelPre">Duel: first to</span> <select id="room-duel"></select> <span data-i18n="len.duelPost"></span></label>
+        <label class="field-sel" id="room-ffa-box"><span data-i18n="len.brawlPre">Brawl:</span> <select id="room-ffa"></select> <span data-i18n="len.brawlPost">rounds</span></label>
+      </div>
+      <p class="hint" id="room-hint"></p>
+      <div class="btn-row center">
+        <button class="btn gold big" id="btn-start"></button>
+        <button class="btn" id="btn-leave" data-i18n="room.leave">Leave keep</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================== ARMOURY -->
+  <section id="scr-armory" class="screen">
+    <div class="arm-head">
+      <div>
+        <h2 id="arm-title"></h2>
+        <div class="arm-sub" id="arm-sub"></div>
+      </div>
+      <div class="gold-box"><span class="coin"></span><b id="gold-left">0</b><span class="dim">/ <span id="gold-total">0</span></span></div>
+    </div>
+
+    <div class="perk-pick" id="perk-pick">
+      <h3 data-i18n="arm.choose">Choose a blessing</h3>
+      <div class="perk-cards" id="perk-cards"></div>
+    </div>
+
+    <div class="arm-body">
+      <div class="panel arm-left">
+        <canvas id="preview" width="120" height="110"></canvas>
+        <table class="stats" id="stats"></table>
+        <div class="my-perks" id="my-perks"></div>
+      </div>
+      <div class="arm-mid">
+        <div class="tabs" id="slot-tabs" role="tablist"></div>
+        <div class="cards" id="item-cards"></div>
+      </div>
+      <div class="panel arm-intel" id="intel"></div>
+    </div>
+
+    <div class="arm-foot">
+      <button class="btn" id="btn-quit" data-i18n="arm.quit">Quit</button>
+      <span class="opp-status" id="opp-status"></span>
+      <button class="btn gold big" id="btn-ready"></button>
+    </div>
+  </section>
+
+  <!-- ============================== BATTLE -->
+  <section id="scr-battle" class="screen">
+    <div class="hud">
+      <div class="side"><b id="hud-n0"></b><div class="bar"><i id="hud-b0"></i></div></div>
+      <div class="mid"><div id="hud-title"></div><div id="hud-time">0.0s</div></div>
+      <div class="side right"><b id="hud-n1"></b><div class="bar"><i id="hud-b1"></i></div></div>
+    </div>
+    <div class="hud-ffa" id="hud-ffa"></div>
+    <div class="stage">
+      <canvas id="arena"></canvas>
+      <div class="stage-over" id="battle-over">
+        <p id="battle-over-text"></p>
+        <button class="btn gold big" id="btn-continue" data-i18n="battle.continue">Continue</button>
+      </div>
+    </div>
+    <div class="controls">
+      <div class="speed" id="speed">
+        <button class="btn sm" data-speed="1">1x</button>
+        <button class="btn sm" data-speed="2">2x</button>
+        <button class="btn sm" data-speed="4">4x</button>
+      </div>
+      <button class="btn sm" id="btn-skip" data-i18n="battle.skip">Skip ▸▸</button>
+    </div>
+  </section>
+
+  <!-- ============================== RESULT -->
+  <section id="scr-result" class="screen">
+    <div class="panel result-panel">
+      <h1 id="res-title"></h1>
+      <p id="res-sub"></p>
+      <table class="standings" id="res-table"></table>
+      <div class="btn-row center" id="res-buttons"></div>
+    </div>
+  </section>
+
+  <!-- chat dock (rooms only) -->
+  <aside class="chat" id="chat">
+    <button class="chat-head" id="chat-toggle"><span data-i18n="chat.title">Keep chat</span> <span class="badge" id="chat-badge"></span></button>
+    <div class="chat-body">
+      <ul id="chat-lines"></ul>
+      <form id="chat-form" autocomplete="off"><input id="chat-input" maxlength="140" data-i18n-ph="chat.ph"><button class="btn sm" data-i18n="chat.send">Send</button></form>
+    </div>
+  </aside>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</div>
+
+<script src="sim.js"></script>
+<script src="js/i18n.js"></script>
+<script src="js/art.js"></script>
+<script src="js/arena.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
