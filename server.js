@@ -39,6 +39,22 @@ function loadStatic() {
     }
   })(pub);
   loadFile('/sim.js', path.join(__dirname, 'shared', 'sim.js'));
+  versionAssets();
+}
+// Cloudflare tells browsers to keep JS/CSS for hours, so tag every local
+// src/href in index.html with that file's hash: a deploy changes the URL and
+// browsers fetch the new file, while an unchanged file stays cached.
+function versionAssets() {
+  const idx = files.get('/index.html');
+  if (!idx) return;
+  const html = idx.body.toString('utf8').replace(/\b(src|href)="([^"#:?]+)"/g, (all, attr, ref) => {
+    const f = files.get('/' + ref.replace(/^\.?\//, ''));
+    return f && ref !== './' ? `${attr}="${ref}?v=${f.etag.slice(1, 9)}"` : all;
+  });
+  const body = Buffer.from(html);
+  files.set('/index.html', Object.assign({}, idx, {
+    body, etag: '"' + crypto.createHash('md5').update(body).digest('hex').slice(0, 16) + '"',
+  }));
 }
 loadStatic();
 
