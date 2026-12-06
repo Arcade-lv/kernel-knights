@@ -18,6 +18,9 @@ Open http://localhost:3410. Needs Node 18 or newer.
 `public/` whenever the page is loaded, so a browser refresh picks up front-end edits. Changes to `server.js` or
 `shared/sim.js` need a restart.
 
+The endless-mode leaderboard lives in `data/leaderboard.json` (set `DATA_DIR` to keep it elsewhere). Runs are
+replayed on the server from their seed and loadouts before they count. `GET /leaderboard.json` returns the top 10.
+
 ## Modes
 
 | Mode | What happens |
@@ -55,6 +58,8 @@ public/js/app.js  menus, armoury, solo modes, online client
 public/js/i18n.js  English + Latvian text, LV/EN toggle
 tools/balance.js  balance report: wave clear rates and item win rates
 tools/testclient.js  headless knight for testing keeps
+tools/make-banner.js  draws public/kernel-88x31.gif, the 88x31 arcade.lv button (no dependencies)
+tools/leaderboard.js  list, add or remove leaderboard entries by hand
 ```
 
 The sim is deterministic: same seed + same loadouts = same fight on every engine (it only uses `+ - * /`, `sqrt` and

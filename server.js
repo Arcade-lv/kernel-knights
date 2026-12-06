@@ -18,7 +18,7 @@ const SEAT_GRACE_MS = 30000;
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png',
-  '.ico': 'image/x-icon', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8',
+  '.gif': 'image/gif', '.ico': 'image/x-icon', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8',
 };
 const files = new Map();
 function loadFile(urlPath, filePath) {
@@ -42,11 +42,70 @@ function loadStatic() {
 }
 loadStatic();
 
+// ------------------------------------------------------------- leaderboard
+// Endless mode bests, one entry per player, kept in data/leaderboard.json.
+// The file is re-read when it changes on disk, so tools/leaderboard.js can
+// edit it while the server runs.
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+const BOARD_FILE = path.join(DATA_DIR, 'leaderboard.json');
+const BOARD_KEEP = 100;
+const BOARD_SHOW = 10;
+let board = [];
+let boardMtime = -1;
+function loadBoard() {
+  let st;
+  try { st = fs.statSync(BOARD_FILE); } catch (e) { board = []; boardMtime = 0; return board; }
+  if (st.mtimeMs === boardMtime) return board;
+  try {
+    const list = JSON.parse(fs.readFileSync(BOARD_FILE, 'utf8'));
+    board = Array.isArray(list) ? list.filter((e) => e && e.id && e.name && e.wave > 0) : [];
+  } catch (e) { console.error('leaderboard.json unreadable, keeping last copy', e.message); }
+  boardMtime = st.mtimeMs;
+  return board;
+}
+function sortBoard(list) { return list.sort((a, b) => b.wave - a.wave || a.at - b.at); }
+function saveBoard() {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  const tmp = BOARD_FILE + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(board, null, 1));
+  fs.renameSync(tmp, BOARD_FILE);
+  boardMtime = fs.statSync(BOARD_FILE).mtimeMs;
+}
+const playerId = (tok) => crypto.createHash('sha256').update('kk:' + tok).digest('hex').slice(0, 16);
+function topBoard() {
+  return sortBoard(loadBoard().slice()).slice(0, BOARD_SHOW).map((e) => ({ name: e.name, wave: e.wave, at: e.at }));
+}
+function boardFor(c) {
+  const list = sortBoard(loadBoard().slice());
+  const id = c.token ? playerId(c.token) : null;
+  const me = id ? list.findIndex((e) => e.id === id) : -1;
+  return { t: 'board', top: topBoard(), me: me >= 0 ? { rank: me + 1, wave: list[me].wave } : null };
+}
+// Returns { rank, wave, improved } for a checked run.
+function recordRun(c, name, cleared) {
+  loadBoard();
+  const id = playerId(c.token);
+  let e = board.find((x) => x.id === id);
+  const improved = !e || cleared > e.wave;
+  if (!e) { e = { id, name, wave: cleared, at: Date.now() }; board.push(e); }
+  else if (improved) { e.wave = cleared; e.at = Date.now(); }
+  e.name = name;
+  sortBoard(board);
+  board.length = Math.min(board.length, BOARD_KEEP);
+  saveBoard();
+  const rank = board.indexOf(e) + 1;
+  return { rank: rank > 0 ? rank : null, wave: e.wave, improved };
+}
+
 const server = http.createServer((req, res) => {
   const url = req.url.split('?')[0];
   if (url === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ ok: true, clients: clients.size, rooms: rooms.size }));
+  }
+  if (url === '/leaderboard.json') {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache', 'Access-Control-Allow-Origin': '*' });
+    return res.end(JSON.stringify(topBoard()));
   }
   if (process.env.NODE_ENV !== 'production' && (url === '/' || url === '/index.html')) loadStatic();
   const f = files.get(url === '/' ? '/index.html' : url);
@@ -64,7 +123,7 @@ const server = http.createServer((req, res) => {
 
 // --------------------------------------------------------------- websocket
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
-const MAX_FRAME = 16 * 1024;
+const MAX_FRAME = 64 * 1024; // a long endless run log is the biggest message
 
 class Socket {
   constructor(sock) {
@@ -199,6 +258,7 @@ function handle(c, m) {
       c.name = cleanName(m.name, 'Knight');
       c.token = typeof m.token === 'string' ? m.token.slice(0, 40) : crypto.randomUUID();
       send(c, { t: 'welcome', id: c.id, token: c.token, name: c.name });
+      send(c, boardFor(c));
       // Reclaim a seat after a page reload or dropped connection.
       for (const r of rooms.values()) {
         const seat = r.seats.find((s) => s.token === c.token && !s.client);
@@ -209,6 +269,23 @@ function handle(c, m) {
     }
     case 'name': c.name = cleanName(m.name, c.name); return;
     case 'lobbies': send(c, lobbyList()); return;
+    case 'board': if (c.token) send(c, boardFor(c)); return;
+    case 'run': {
+      // An endless run, replayed here before it can reach the leaderboard.
+      if (!c.token || !m.run || Date.now() - (c.lastRun || 0) < 2000) return;
+      c.lastRun = Date.now();
+      const cleared = KK.checkRun(m.run);
+      if (cleared < 0) return send(c, { t: 'runResult', ok: false });
+      if (cleared === 0) return send(c, { t: 'runResult', ok: true, wave: 0 });
+      const before = topBoard();
+      const r = recordRun(c, cleanName(m.name, c.name), cleared);
+      send(c, Object.assign({ t: 'runResult', ok: true, cleared }, r));
+      send(c, boardFor(c));
+      if (JSON.stringify(before) !== JSON.stringify(topBoard())) {
+        for (const o of clients) if (o !== c && o.token) send(o, boardFor(o));
+      }
+      return;
+    }
     case 'create': {
       if (c.room) leaveRoom(c);
       if (rooms.size >= MAX_ROOMS) return send(c, { t: 'error', key: 'full', msg: 'The keep is full. Try again later.' });

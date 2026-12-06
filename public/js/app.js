@@ -57,6 +57,7 @@
     for (const s of document.querySelectorAll('.screen')) s.classList.remove('active');
     $('scr-' + id).classList.add('active');
     S.screen = id;
+    document.body.dataset.screen = id;
     if (id === 'menu') startDemo(); else menuArena.stop();
     if (id !== 'battle') battleArena.stop();
     if (id === 'armory') startPreview(); else previewOn = false;
@@ -104,6 +105,23 @@
     if (b.duels) parts.push(t('best.duels', { n: b.duels }));
     if (b.brawls) parts.push(t('best.brawls', { n: b.brawls }));
     $('bests').textContent = parts.length ? t('best.prefix') + parts.join(' · ') : t('best.none');
+  }
+
+  const MEDALS = ['🥇', '🥈', '🥉'];
+  function renderBoard() {
+    const ol = $('board');
+    ol.textContent = '';
+    const b = S.board;
+    if (!b) { ol.append(el('li', 'note', t(Net.ok ? 'menu.connecting' : 'board.offline'))); return; }
+    if (!b.top.length) { ol.append(el('li', 'note', t('board.empty'))); return; }
+    b.top.forEach((e, i) => {
+      const li = el('li', (i < 3 ? 'top' : '') + (b.me && b.me.rank === i + 1 ? ' me' : ''));
+      li.append(el('span', 'pos', MEDALS[i] || i + 1 + '.'), el('span', 'nm', e.name), el('span', 'wv', t('board.waves', { n: e.wave })));
+      ol.append(li);
+    });
+    if (b.me && b.me.rank > b.top.length) {
+      ol.append(el('li', 'note', t('board.you', { r: b.me.rank, w: t('board.waves', { n: b.me.wave }) })));
+    }
   }
 
   function toMenu() {
@@ -528,9 +546,24 @@
 
   // ------------------------------------------------------------------ waves
   const WAVE_KEY = { 10: 'w10', 20: 'w20', 0: 'endless' };
+  // A run's battle seeds and blessing offers come from one seed, and every wave
+  // fought is logged, so the server can replay an endless run for the leaderboard.
   function startWaves(target) {
-    S.mode = { kind: 'waves', target, wave: 1, perks: [], offers: [] };
+    const seed = randSeed();
+    S.mode = { kind: 'waves', target, wave: 1, perks: [], offers: KK.waveOffers(seed, 1), seed, log: [] };
     waveArmory();
+  }
+  // Kept in localStorage until the server answers, so a run finished offline
+  // (or a tab closed mid-run) still gets checked on the next connection.
+  function saveRun(m) {
+    if (!m || m.kind !== 'waves' || m.target || !m.log.length) return;
+    const old = store.get('pendingRun', null);
+    if (old && old.run.seed !== m.seed && old.run.waves.length > m.log.length) return;
+    store.set('pendingRun', { name: S.name, run: { seed: m.seed, waves: m.log } });
+  }
+  function sendRun() {
+    const p = store.get('pendingRun', null);
+    if (p) Net.send({ t: 'run', name: p.name, run: p.run });
   }
   function waveArmory() {
     const m = S.mode;
@@ -558,14 +591,15 @@
         if (nb && (!m.target || m.wave < m.target)) box.append(el('p', 'dim', t('wave.nextBoss')));
       },
       ready: waveFight,
-      quit: () => { if (m.wave === 1 || confirm(t('confirm.run'))) toMenu(); },
+      quit: () => { if (m.wave === 1 || confirm(t('confirm.run'))) { sendRun(); toMenu(); } },
     });
   }
   function waveFight() {
     const m = S.mode;
     if (S.arm.picked) m.perks.push(S.arm.picked);
+    m.log.push({ i: Object.assign({}, S.items), p: S.arm.picked || null });
     const foes = KK.makeWave(m.wave).map((x) => Object.assign({ type: 'monster' }, x));
-    const cfg = { seed: randSeed(), teams: [[heroSpec(S.name, S.items, m.perks)], foes] };
+    const cfg = { seed: KK.waveSeed(m.seed, m.wave), teams: [[heroSpec(S.name, S.items, m.perks)], foes] };
     const wv = m.wave;
     playBattle(cfg, {
       you: 0, names: [S.name, () => t('wave.hud', { n: wv, f: foes.length })], title: () => t('wave.short', { n: wv }),
@@ -574,6 +608,8 @@
         const best = store.get('best', {});
         const cleared = w === 0 ? m.wave : m.wave - 1;
         if (cleared > (best[key] || 0)) { best[key] = cleared; store.set('best', best); }
+        saveRun(m);
+        if (w !== 0) sendRun();
         if (w === 0 && m.target && m.wave >= m.target) {
           result(() => [t('res.defended'), t('res.allWaves', { n: m.target, b: m.perks.length }), true, [
             { label: t(m.target === 10 ? 'res.try20' : 'res.tryEndless'), cls: 'gold', fn: () => startWaves(m.target === 10 ? 20 : 0) },
@@ -581,7 +617,7 @@
           ]]);
         } else if (w === 0) {
           m.wave++;
-          m.offers = KK.rollPerks(Math.random, 3);
+          m.offers = KK.waveOffers(m.seed, m.wave);
           waveArmory();
         } else {
           result(() => {
@@ -643,15 +679,25 @@
   function setNet(on) {
     const n = $('net-status');
     n.classList.toggle('on', on);
-    n.querySelector('b').textContent = t(on ? 'net.online' : 'net.offline');
+    renderNetCount();
     $('mp-on').style.display = on ? '' : 'none';
     $('mp-off').style.display = on ? 'none' : '';
     $('mp-off').textContent = t(Net.file ? 'net.file' : 'menu.connecting');
+    if (!on) S.board = null;
+    renderBoard();
   }
 
   const handlers = {
     welcome() {
       if (S.joinCode) { Net.send({ t: 'join', code: S.joinCode }); S.joinCode = null; }
+      sendRun();
+    },
+    board(m) { S.board = m; renderBoard(); },
+    runResult(m) {
+      const p = store.get('pendingRun', null);
+      const live = S.mode && S.mode.kind === 'waves' && !S.mode.target && S.screen !== 'result' && p && p.run.seed === S.mode.seed;
+      if (!live) store.set('pendingRun', null);
+      if (m.ok && m.improved && m.rank) toast(t('board.saved', { r: m.rank, n: m.wave }));
     },
     lobbies(m) { S.lobbies = m; renderLobbies(); },
     room(m) { onRoom(m.room); },
@@ -673,9 +719,16 @@
     },
   };
 
+  // Top bar pill: how many knights are connected, once the server has said.
+  function renderNetCount() {
+    const n = S.lobbies && S.lobbies.online;
+    $('net-status').querySelector('b').textContent = !Net.ok ? t('net.offline') : n ? t('net.count', { n }) : t('net.online');
+  }
+
   function renderLobbies() {
     const m = S.lobbies;
     if (!m) return;
+    renderNetCount();
     $('online-count').textContent = m.online ? t('lobby.online', { n: m.online }) : '';
     const ul = $('lobby-list');
     ul.textContent = '';
@@ -957,6 +1010,7 @@
   // --------------------------------------------------------------- language
   function relabel() {
     renderBests();
+    renderBoard();
     renderSoloLengths();
     setNet(Net.ok);
     renderLobbies();
@@ -1005,6 +1059,13 @@
     $('keep-name').placeholder = t('keep.default', { name: S.name });
     Net.send({ t: 'name', name: S.name });
   });
+  for (const a of document.querySelectorAll('#topnav a')) {
+    a.onclick = (e) => {
+      e.preventDefault();
+      const target = document.querySelector(a.getAttribute('href'));
+      if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+  }
   $('logo').onclick = (e) => {
     e.preventDefault();
     if (S.mode && S.mode.kind === 'online') { if (confirm(t('confirm.leave'))) leaveRoom(); }

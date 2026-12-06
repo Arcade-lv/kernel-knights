@@ -207,6 +207,40 @@
     return out;
   }
 
+  // Endless runs are fixed by one run seed: each wave's battle seed and blessing
+  // offers come from it, so the server can replay a run to check a score.
+  function waveSeed(runSeed, wave) {
+    return 1 + Math.floor(rng(((runSeed >>> 0) ^ Math.imul(wave, 0x9e3779b1)) >>> 0)() * 2147483645);
+  }
+  function waveOffers(runSeed, wave) {
+    return wave <= 1 ? [] : rollPerks(rng(((runSeed >>> 0) ^ Math.imul(wave, 0x85ebca6b)) >>> 0), 3);
+  }
+  // run: { seed, waves: [{ i: items, p: perk or null }] }, one entry per wave fought.
+  // Returns how many waves in a row the knight cleared, or -1 if the run breaks the rules.
+  const MAX_RUN_WAVES = 300;
+  function checkRun(run) {
+    if (!run || !Array.isArray(run.waves) || run.waves.length > MAX_RUN_WAVES) return -1;
+    const seed = Math.floor(Number(run.seed));
+    if (!(seed >= 1 && seed <= 2147483647)) return -1;
+    const perks = [];
+    let cleared = 0;
+    for (let n = 1; n <= run.waves.length; n++) {
+      const w = run.waves[n - 1] || {};
+      const offers = waveOffers(seed, n);
+      if (offers.length) {
+        if (!offers.includes(w.p)) return -1;
+        perks.push(w.p);
+      }
+      const items = sanitizeLoadout(w.i);
+      if (loadoutCost(items) > waveBudget(n) + perkBudget(perks)) return -1;
+      const foes = makeWave(n).map((m) => ({ type: 'monster', kind: m.kind, scale: m.scale }));
+      const res = simulate({ seed: waveSeed(seed, n), teams: [[{ type: 'hero', name: 'Knight', items, perks: perks.slice() }], foes] });
+      if (res.winner !== 0) break;
+      cleared++;
+    }
+    return cleared;
+  }
+
   // --------------------------------------------------------- fighter build
   function addStats(f, st) {
     if (!st) return;
@@ -584,6 +618,6 @@
     TPS, DT, ARENA_W, ARENA_H, MATCH_WINS, ITEMS, ITEM, SLOTS, SLOT_NAMES, PERKS, PERK, MONSTERS,
     DEFAULT_LOADOUT, rng, loadoutCost, sanitizeLoadout, perkBudget, duelBudget, waveBudget, rollPerks,
     botLoadout, makeWave, buildHero, Battle, simulate, heroSheet, placePoints, FFA_ROUNDS, TEAM_COLORS,
-    DUEL_TARGETS, FFA_ROUND_OPTIONS,
+    DUEL_TARGETS, FFA_ROUND_OPTIONS, waveSeed, waveOffers, checkRun, MAX_RUN_WAVES,
   };
 });
